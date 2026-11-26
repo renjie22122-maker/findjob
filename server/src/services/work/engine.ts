@@ -8,7 +8,7 @@ import {nowIso} from '../../utils/time.js';
 import {chatJson} from '../llm/llm.client.js';
 import {getLlmConfig} from '../settings.service.js';
 import {redactMailSecrets,isAuthenticationMail} from '../email/contentSafety.js';
-import {attachEvidence,materialsAttachmentWarning} from '../email/evidence.js';
+import {attachEvidence,materialsAttachmentWarning,decorativeReceiptWarning} from '../email/evidence.js';
 import type {EmailExtraction} from '../../domain/types.js';
 import {applyEmailItem} from '../email/email.service.js';
 import {shareScheduleReminders,updateScheduleManually,applySchedule,reconcileScheduleReminders,SCHEDULE_KINDS} from '../email/schedules.service.js';
@@ -97,7 +97,7 @@ function perform(a:WorkAction,confirmed:boolean,input:string){
     const n=db.prepare('SELECT * FROM email_items WHERE id=?').get(a.noticeId) as {id:number;subject:string;snippet:string;sender:string;message_id:string;received_at:string;status:string;extracted:string;application_id:number|null}|undefined;
     if(!n||!['pending','confirmed'].includes(n.status)||!a.evidence.some(e=>e.noticeId===n.id))throw AppError.conflict('通知已忽略或缺少对应依据');
     const old=safeJson<Partial<EmailExtraction>>(n.extracted,{});
-    const materials=Boolean(old.attachments?.length && old.attachments.every(a=>materialsAttachmentWarning(old as EmailExtraction,n.snippet,`${a.name}：${a.detail}`)));
+    const materials=Boolean(old.attachments?.length && old.attachments.every(a=>materialsAttachmentWarning(old as EmailExtraction,n.snippet,`${a.name}：${a.detail}`)||decorativeReceiptWarning(old as EmailExtraction,n.snippet,`${a.name}：${a.detail}`)));
     if(old.timeSource==='manual'||old.attachments?.length&&!materials)throw AppError.conflict('手工确认或附件记录暂不覆盖，请保留原分析');
     if(!a.extraction.company||!norm(`${n.subject}\n${n.snippet}\n${n.sender}`).includes(norm(a.extraction.company)))throw AppError.validation('公司名称需在通知中出现');
     const candidate={...a.extraction};

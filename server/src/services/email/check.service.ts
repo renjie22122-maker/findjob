@@ -92,11 +92,11 @@ export function checkExistingEmails(trigger:'manual'|'incremental'|'apply'|'conf
       const info=informationalNotice(raw.subject,raw.snippet);
       if(info){db.prepare("UPDATE email_items SET status='dismissed' WHERE id=?").run(mail.id);record(runId,null,`自动归档邮件 #${mail.id}：${info}`,mail,{...mail,status:'dismissed'});continue;}
       const old=parse<EmailExtraction|null>(mail.extracted,null);if(!old || old.timeSource==='manual')continue;
-      const decorative=(old.reviewReasons??[]).length>0 && old.reviewReasons!.every(w=>decorativeReceiptWarning(old,raw.snippet,w));
+      const decorative=Boolean(old.attachments?.length && old.attachments.every(a=>decorativeReceiptWarning(old,raw.snippet,`${a.name}：${a.detail}`)));
       const materials=Boolean(old.attachments?.length && old.attachments.every(a=>materialsAttachmentWarning(old,raw.snippet,`${a.name}：${a.detail}`)));
       if(old.attachments?.length && !decorative && !materials)continue;
       const rule=extractWithRules(raw.subject,raw.sender,raw.snippet,raw.receivedAt);
-      const recoverable=decorative || (old.reviewReasons??[]).every(r=>materialsAttachmentWarning(old,raw.snippet,r) || /公司或事件信息不完整|未确定活动时间|准备事项缺少有效时间或原文依据|提取日期与原文日期不一致|邮件含身份验证或一次性操作信息/.test(r));
+      const recoverable=(old.reviewReasons??[]).every(r=>decorativeReceiptWarning(old,raw.snippet,r) || materialsAttachmentWarning(old,raw.snippet,r) || /公司或事件信息不完整|未确定活动时间|准备事项缺少有效时间或原文依据|提取日期与原文日期不一致|邮件含身份验证或一次性操作信息/.test(r));
       const recoveredTask=reservationMidnight(raw.snippet,raw.receivedAt);
       if(!recoverable || old.reviewReasons?.some(r=>r.includes('准备事项')) && !old.preparationTasks?.length && !recoveredTask)continue;
       const candidate=rule.confidence>=0.9 && (!old.eventType || old.eventType===rule.eventType)?rule:{...old,company:old.company==='重要'?rule.company:old.company};

@@ -9,6 +9,15 @@ const raw = { messageId: 'test', subject: '面试', sender: 'HR', receivedAt, sn
 const base: EmailExtraction = { company: '测试公司', eventType: 'interview', eventTime: '2026-10-15T14:00:00', positionTitle: '工程师', summary: null, confidence: 0.95, timeEvidence: '2026-10-15 14:00' };
 
 describe('事件时间依据与危险信息', () => {
+  it('clear rejection ignores only decorative assets and crypto signatures, not referenced or unknown images',()=>{
+    const snippet='Thank you for applying for 工程师 (12345). We decided to move forward with other candidates.';
+    const attachments=['banner.png','linkedin.png','smime.p7s'].map(name=>({name,status:'skipped' as const,detail:'超过附件数量（5）或大小（2 MiB）限制'}));
+    const run=(body:string,names=attachments)=>attachEvidence({...base,eventType:'reject',eventTime:null},{...raw,snippet:body,content:{body,attachmentText:'',attachments:names,warnings:names.map(a=>`${a.name}：${a.detail}`)}});
+    expect(run(snippet).reviewReasons).toEqual([]);
+    expect(run(snippet+' See attached image for details.').reviewReasons).toHaveLength(2);
+    expect(run(snippet,[{...attachments[0],name:'exam-room.png'}]).reviewReasons).toHaveLength(1);
+  });
+
   it('24点正确跨日，错误跨日仍复核',()=>{
     const snippet='请于2026年10月31日（周六）24点（北京时间）之前完成测评';
     const e={...base,eventType:'assessment' as const,eventTime:'2026-11-01T00:00:00',timeEvidence:snippet,schedule:{action:'create' as const,timeKind:'deadline' as const}};

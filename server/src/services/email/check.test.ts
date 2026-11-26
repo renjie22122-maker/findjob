@@ -10,6 +10,19 @@ function apply(e=base){const id=seed(e);return {id,...applyEmailItem(id,undefine
 function findings(){return getEmailCheckState().findings.filter(f=>f.status==='open');}
 beforeEach(()=>{closeDb();getDb();});
 describe('已有邮件检查及修复记录',()=>{
+ it('rechecks legacy rejection with branding, retains other role and records an idempotent repair',()=>{
+   const owner=apply({...base,eventType:'applied',schedule:undefined});
+   const other=apply({...base,eventType:'applied',positionTitle:'另一岗位',recruitmentId:'JOB-2',schedule:undefined});
+   const otherBefore=getDb().prepare('SELECT status FROM applications WHERE id=?').get(other.item.applicationId);
+   const attachments=['banner.png','linkedin.png','instagram.png','facebook.png','x.png','youtube.png','smime.p7s'].map(name=>({name,status:'skipped' as const,detail:'超过附件数量（5）或大小（2 MiB）限制'}));
+   const id=seed({...base,eventType:'reject',eventTime:null,schedule:undefined,attachments,reviewReasons:attachments.map(a=>`${a.name}：${a.detail}`)});
+   getDb().prepare('UPDATE email_items SET snippet=? WHERE id=?').run('Thank you for applying for 工程师 (JOB-1). We decided to move forward with other candidates.',id);
+   checkExistingEmails();const row=getDb().prepare('SELECT status,application_id FROM email_items WHERE id=?').get(id) as {status:string;application_id:number};
+   expect(row.status).toBe('confirmed');expect(row.application_id).toBe(owner.item.applicationId);
+   expect(getDb().prepare('SELECT status FROM applications WHERE id=?').get(other.item.applicationId)).toEqual(otherBefore);
+   expect(checkExistingEmails().repaired).toBe(0);
+ });
+
  it('本地复查自动放行明确回执的宣传图片，并保留附件信息与修复记录',()=>{
    const a={name:'校招头图.png',status:'skipped' as const,detail:'不支持的附件（图片、压缩包、程序等需人工查看）'};
    const id=seed({...base,recruitmentId:null,eventType:'applied',schedule:undefined,attachments:[a],reviewReasons:[`${a.name}：${a.detail}`]});

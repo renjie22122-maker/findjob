@@ -1,3 +1,4 @@
+import {nonContentAttachment} from './attachmentPolicy.js';
 import {transferEvidence} from './applicationEvolution.js';
 import {awaitingAppointment,externallyPublishedTime} from './preliminary.js';
 import {PAGE_MARKER} from './publicNoticePages.js';
@@ -7,9 +8,16 @@ import { explicitActivityWindow, mailTimeToLocal, validEventTime } from './event
 import {qualificationNotice,passedStageNotice} from './automationEvidence.js';
 import {localIso} from '../../utils/time.js';
 
-/** Decorative images cannot block an explicit application receipt; other attachments still do. */
+/** Clear body decisions do not depend on branding or signature parts; unknown documents still block. */
 export function decorativeReceiptWarning(e:EmailExtraction,body:string,warning:string):boolean {
-  if(e.eventType!=='applied' || !e.positionTitle || !body.includes(e.positionTitle) || !/已成功完成简历提交|已成功提交|已完成简历提交|投递成功|申请已提交/.test(body))return false;
+  const matching=e.attachments?.find(a=>a.status==='skipped'&&warning===`${a.name}：${a.detail}`);
+  if(matching){
+    const kind=nonContentAttachment(matching.name,body);
+    if(kind==='signature')return true;
+    const clearRejection=e.eventType==='reject' && e.positionTitle && body.includes(e.positionTitle) && /(?:decided to|will|have decided to) (?:move forward|proceed) with other candidates|(?:application|you) (?:was|were|has|have)?\s*(?:not selected|unsuccessful)|未通过|未能进入|没有进入/i.test(body) && !/if you|if your|如果|若您/i.test(body);
+    if(kind==='decoration' && clearRejection)return true;
+  }
+  if(e.eventType!=='applied'  || !e.positionTitle || !body.includes(e.positionTitle) || !/已成功完成简历提交|已成功提交|已完成简历提交|投递成功|申请已提交/.test(body))return false;
   return Boolean(e.attachments?.some(a=>a.status==='skipped' && /\.(png|jpe?g|gif|webp)$/i.test(a.name) && /头图|二维码|logo|banner/i.test(a.name) && warning===`${a.name}：${a.detail}` && a.detail.startsWith('不支持的附件')));
 }
 /** An explicitly labelled materials checklist does not invalidate dates stated in the body.
@@ -32,6 +40,11 @@ export function attachEvidence(extraction: EmailExtraction, raw: RawEmail): Emai
   }
   // A warning about actions the user must perform is not uncertainty about a date.
   result.reviewReasons=result.reviewReasons.filter(w=>!w.startsWith('邮件含身份验证或一次性操作信息：') && !decorativeReceiptWarning(result,raw.content?.body ?? raw.snippet,w) && !materialsAttachmentWarning(result,raw.content?.body ?? raw.snippet,w));
+  result.attachments=result.attachments.map(a=>{
+    const kind=nonContentAttachment(a.name,raw.content?.body??raw.snippet);
+    if(a.status!=='skipped'||!kind||result.reviewReasons.includes(`${a.name}：${a.detail}`))return a;
+    return {...a,detail:kind==='signature'?'邮件签名附件，非招聘正文（未验证签名）':'邮件装饰资源，不影响正文判断（未读取图片）'};
+  });
   if(!transferEvidence(result,sourceText))result.reviewReasons.push('岗位调剂缺少明确原文依据，意愿询问不代表已调剂');
   const recovered = ['interview','assessment','written_test'].includes(result.eventType ?? '') && (!result.schedule || ['create','update'].includes(result.schedule.action)) ? explicitActivityWindow(sourceText) : null;
   if (recovered) {

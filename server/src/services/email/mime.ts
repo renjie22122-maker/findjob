@@ -1,3 +1,4 @@
+import { nonContentAttachment } from './attachmentPolicy.js';
 import { simpleParser } from 'mailparser';
 import { load } from 'cheerio';
 import { spawn } from 'node:child_process';
@@ -55,12 +56,18 @@ export async function parseMailContent(source: Buffer): Promise<MailContent> {
   const boundary = /boundary\s*=\s*(?:"([^"]+)"|([^;\s]+))/i.exec(headers);
   if (boundary && !sourceText.includes(`--${boundary[1] ?? boundary[2]}--`)) result.warnings.push('MIME 结束标记缺失，内容可能不完整，需复核');
   if (rawBody.length > 16000) result.warnings.push('正文超过长度限制，已截断，需复核');
+  let documentCount=0;
   for (const [index, attachment] of parsed.attachments.entries()) {
     const name = redactMailSecrets(attachment.filename || `附件${index + 1}`).slice(0, 120);
     const ext = name.split('.').pop()?.toLowerCase() || '';
     const record: AttachmentEvidence = { name, status: 'skipped', detail: '' };
     result.attachments.push(record);
-    if (index >= 5 || attachment.size > MAX_ATTACHMENT_BYTES) {
+    const auxiliary=nonContentAttachment(name,rawBody,attachment.contentType);
+    if(auxiliary && (auxiliary==='signature'||attachment.size<=64*1024)){
+      record.detail=auxiliary==='signature'?'邮件签名附件，非招聘正文（未验证签名）':'邮件装饰资源，未读取图片内容';
+      continue;
+    }
+    if (documentCount++ >= 5 || attachment.size > MAX_ATTACHMENT_BYTES) {
       record.detail = '超过附件数量（5）或大小（2 MiB）限制';
     } else if (!['pdf', 'docx', 'xlsx', 'xls', 'txt', 'csv', 'ics', 'html', 'htm'].includes(ext)) {
       record.detail = '不支持的附件（图片、压缩包、程序等需人工查看）';
