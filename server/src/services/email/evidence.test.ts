@@ -14,6 +14,11 @@ describe('事件时间依据与危险信息', () => {
     const attachments=['banner.png','linkedin.png','smime.p7s'].map(name=>({name,status:'skipped' as const,detail:'超过附件数量（5）或大小（2 MiB）限制'}));
     const run=(body:string,names=attachments)=>attachEvidence({...base,eventType:'reject',eventTime:null},{...raw,snippet:body,content:{body,attachmentText:'',attachments:names,warnings:names.map(a=>`${a.name}：${a.detail}`)}});
     expect(run(snippet).reviewReasons).toEqual([]);
+    const branding=[{...attachments[0],name:'邮件头图-定版.png'}];
+    const text='感谢你应聘工程师岗位，经过慎重考虑，我们将不再继续推进后续应聘流程。若您有建议，欢迎联系我们。';
+    expect(run(text,branding).reviewReasons).toEqual([]);
+    expect(run(text.replace('我们将','若您未提交，我们将'),branding).reviewReasons).toHaveLength(1);
+    expect(run(text+'请查看附件',branding).reviewReasons).toHaveLength(1);
     expect(run(snippet+' See attached image for details.').reviewReasons).toHaveLength(2);
     expect(run(snippet,[{...attachments[0],name:'exam-room.png'}]).reviewReasons).toHaveLength(1);
   });

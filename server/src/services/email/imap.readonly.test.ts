@@ -23,6 +23,21 @@ vi.mock('imapflow', () => ({ ImapFlow: class {
 
 import { fetchRecentEmails, acknowledgeEmail } from './imap.client.js';
 describe('IMAP 只读与收件时间', () => {
+  it('下载预算耗尽时保留未读 UID，下一轮仍能获取',async()=>{
+    const cfg={host:'imap.example.com',port:993,secure:true,user:'budget',folder:'INBOX',authMode:'password' as const,password:'test-only'};
+    const now=Date.now();
+    const clock=vi.spyOn(Date,'now').mockReturnValue(now);
+    const original=state.fetches.push.bind(state.fetches);
+    const push=vi.spyOn(state.fetches,'push').mockImplementationOnce(q=>{
+      clock.mockReturnValue(now+3600000);
+      return original(q);
+    });
+    try{
+      expect(await fetchRecentEmails(cfg,7,{includeJunk:false})).toHaveLength(0);
+    }finally{clock.mockRestore();push.mockRestore();}
+    const next=await fetchRecentEmails(cfg,7,{includeJunk:false});
+    expect(next[0].snippet).toContain('面试时间');
+  });
   it('只读锁、排空 FETCH 后读正文、使用 INTERNALDATE、跳过验证码', async () => {
     const result = await fetchRecentEmails({ host: 'imap.example.com', port: 993, secure: true, user: 'test', folder: 'INBOX', authMode: 'password', password: 'test-only' }, 7, { includeJunk: false });
     expect(state.lockOptions).toEqual({ readOnly: true });

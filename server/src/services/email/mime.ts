@@ -13,7 +13,7 @@ export interface MailContent { body: string; attachmentText: string; attachments
 export const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
 const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 
-function htmlText(html: string): string {
+export function htmlText(html: string): string {
   const $ = load(html);
   $('script,style,iframe,object,svg,img,link,meta').remove();
   $('br').replaceWith('\n');

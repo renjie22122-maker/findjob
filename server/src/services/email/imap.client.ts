@@ -1,3 +1,4 @@
+import {readLargeBody} from './largeBody.js';
 import { ImapFlow } from 'imapflow';
 import { createHash } from 'node:crypto';
 import {
@@ -162,16 +163,20 @@ async function fetchFolder(
         const missingReceiptTime = !msg.internalDate;
 
         const withinBudget = Date.now() - startedAt < EMAIL_FETCH_BUDGET_MS;
-        if (!alreadyKnown && uid !== null && snippetDownloads < IMAP_MAX_SNIPPET_DOWNLOADS && withinBudget && (msg.size ?? Infinity) <= MAX_MESSAGE_BYTES) {
+        if (!alreadyKnown && uid !== null && snippetDownloads < IMAP_MAX_SNIPPET_DOWNLOADS && withinBudget) {
           snippetDownloads++;
           try {
-            // Socket timeout terminates stalled commands; do not leave an orphan FETCH queued.
-            const source = await client.fetchOne(String(uid), { source: { maxLength: MAX_MESSAGE_BYTES + 1 } }, { uid: true });
-            if (process.env.EMAIL_DIAGNOSTICS === '1') console.log('[mail-read-metrics]', { expectedBytes: msg.size, downloadedBytes: source && source.source ? source.source.length : 0 });
-            // Exchange may synthesize MIME whose length differs from RFC822.SIZE.
-            // Validate the bounded source and MIME closing boundary, not size equality.
-            if (!source || !source.source?.length) throw new Error('正文为空');
-            content = await parseMailContent(source.source);
+            if ((msg.size ?? Infinity) > MAX_MESSAGE_BYTES) {
+              content = await readLargeBody(client,uid);
+            } else {
+              // Socket timeout terminates stalled commands; do not leave an orphan FETCH queued.
+              const source = await client.fetchOne(String(uid), { source: { maxLength: MAX_MESSAGE_BYTES + 1 } }, { uid: true });
+              if (process.env.EMAIL_DIAGNOSTICS === '1') console.log('[mail-read-metrics]', { expectedBytes: msg.size, downloadedBytes: source && source.source ? source.source.length : 0 });
+              // Exchange may synthesize MIME whose length differs from RFC822.SIZE.
+              // Validate the bounded source and MIME closing boundary, not size equality.
+              if (!source || !source.source?.length) throw new Error('正文为空');
+              content = await parseMailContent(source.source);
+            }
             snippet = content.body;
           } catch (err) {
             if (process.env.EMAIL_DIAGNOSTICS === '1') console.log('[mail-read-error]', { name: err instanceof Error ? err.name : 'Unknown', code: (err as { code?: string })?.code });
@@ -179,6 +184,8 @@ async function fetchFolder(
             content.warnings.push('正文或附件读取失败，需要重试或人工复核');
           }
         } else if (!alreadyKnown) {
+          // Leave this UID and later ones for the next incremental batch.
+          if (cursorKey && !options.fullRescan && uid !== null) return {emails,withoutSnippet};
           content.warnings.push('邮件超出本轮下载预算或 8 MiB 大小限制，未解析正文和附件');
         }
         if (!snippet) withoutSnippet++;

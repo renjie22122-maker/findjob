@@ -14,7 +14,10 @@ export function decorativeReceiptWarning(e:EmailExtraction,body:string,warning:s
   if(matching){
     const kind=nonContentAttachment(matching.name,body);
     if(kind==='signature')return true;
-    const clearRejection=e.eventType==='reject' && e.positionTitle && body.includes(e.positionTitle) && /(?:decided to|will|have decided to) (?:move forward|proceed) with other candidates|(?:application|you) (?:was|were|has|have)?\s*(?:not selected|unsuccessful)|未通过|未能进入|没有进入/i.test(body) && !/if you|if your|如果|若您/i.test(body);
+    const decision=body.split(/[。！？!?\n]/).some(sentence=>
+      !/\bif\b|如果|假如|若|如未|如您|倘若/i.test(sentence) &&
+      /(?:decided to|will|have decided to) (?:move forward|proceed) with other candidates|(?:application|you) (?:was|were|has|have)?\s*(?:not selected|unsuccessful)|未通过|未能进入|没有进入|不再(?:继续)?(?:推进|安排).{0,12}(?:流程|环节|面试)|终止.{0,8}应聘流程/i.test(sentence));
+    const clearRejection=e.eventType==='reject' && e.positionTitle && body.includes(e.positionTitle) && decision;
     if(kind==='decoration' && clearRejection)return true;
   }
   if(e.eventType!=='applied'  || !e.positionTitle || !body.includes(e.positionTitle) || !/已成功完成简历提交|已成功提交|已完成简历提交|投递成功|申请已提交/.test(body))return false;

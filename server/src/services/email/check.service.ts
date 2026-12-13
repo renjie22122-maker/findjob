@@ -1,3 +1,4 @@
+import {recoverSubjectTask} from './subjectTask.js';
 import {findCanonicalCompany} from '../work/organizations.js';
 import { createHash } from 'node:crypto';
 import { getDb } from '../../db/connection.js';
@@ -92,6 +93,14 @@ export function checkExistingEmails(trigger:'manual'|'incremental'|'apply'|'conf
       const info=informationalNotice(raw.subject,raw.snippet);
       if(info){db.prepare("UPDATE email_items SET status='dismissed' WHERE id=?").run(mail.id);record(runId,null,`自动归档邮件 #${mail.id}：${info}`,mail,{...mail,status:'dismissed'});continue;}
       const old=parse<EmailExtraction|null>(mail.extracted,null);if(!old || old.timeSource==='manual')continue;
+      const task=recoverSubjectTask(raw,old);
+      if(task){
+        try{
+          const applied=applyEmailItem(Number(mail.id),task.extraction,{targetApplicationId:task.applicationId,markApplied:false});
+          record(runId,null,`依据标题截止时间和同发件人历史关联材料任务 #${mail.id}`,mail,applied.item);
+          continue;
+        }catch{continue;} // Leave unmatched tasks pending without changing the original evidence.
+      }
       const decorative=Boolean(old.attachments?.length && old.attachments.every(a=>decorativeReceiptWarning(old,raw.snippet,`${a.name}：${a.detail}`)));
       const materials=Boolean(old.attachments?.length && old.attachments.every(a=>materialsAttachmentWarning(old,raw.snippet,`${a.name}：${a.detail}`)));
       if(old.attachments?.length && !decorative && !materials)continue;

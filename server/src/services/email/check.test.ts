@@ -10,6 +10,27 @@ function apply(e=base){const id=seed(e);return {id,...applyEmailItem(id,undefine
 function findings(){return getEmailCheckState().findings.filter(f=>f.status==='open');}
 beforeEach(()=>{closeDb();getDb();});
 describe('已有邮件检查及修复记录',()=>{
+ it('标题补回缺失正文的材料任务，仅关联同发件人唯一申请，不自动完成',()=>{
+   const owner=apply();
+   const db=getDb();
+   db.prepare("UPDATE email_items SET sender='HR <jobs@example.org>' WHERE id=?").run(owner.id);
+   function missing(subject:string){
+     const id=seed({...base,company:'HR',recruitmentId:null,positionTitle:null,eventType:null,schedule:undefined,reviewReasons:['邮件超出本轮下载预算或 8 MiB 大小限制，未解析正文和附件']});
+     db.prepare("UPDATE email_items SET sender='HR <jobs@example.org>',subject=?,snippet='',received_at='2099-10-01T08:00:00Z' WHERE id=?").run(subject,id);
+     return id;
+   }
+   const id=missing('通用测试雇主材料（10月9日下午15:30前回传）');
+   const wrong=missing('无关雇主材料（10月9日下午15:30前回传）');
+   checkExistingEmails();
+   expect(db.prepare('SELECT status,application_id FROM email_items WHERE id=?').get(id)).toEqual({status:'confirmed',application_id:owner.item.applicationId});
+   expect(db.prepare("SELECT done FROM reminders WHERE scheduled_at='2099-10-09T15:30:00'").all()).toEqual([{done:0}]);
+   expect(db.prepare('SELECT status FROM email_items WHERE id=?').get(wrong)).toEqual({status:'pending'});
+   const second=apply({...base,eventType:'applied',schedule:undefined,positionTitle:'设计师',recruitmentId:'JOB-2'});
+   db.prepare("UPDATE email_items SET sender='HR <jobs@example.org>' WHERE id=?").run(second.id);
+   const ambiguous=missing('通用测试雇主文件（10月10日15:30前上传）');
+   checkExistingEmails();
+   expect(db.prepare('SELECT status FROM email_items WHERE id=?').get(ambiguous)).toEqual({status:'pending'});
+ });
  it('rechecks legacy rejection with branding, retains other role and records an idempotent repair',()=>{
    const owner=apply({...base,eventType:'applied',schedule:undefined});
    const other=apply({...base,eventType:'applied',positionTitle:'另一岗位',recruitmentId:'JOB-2',schedule:undefined});
